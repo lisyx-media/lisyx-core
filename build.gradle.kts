@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     kotlin("multiplatform") version "2.4.10"
@@ -9,6 +10,14 @@ group = "media.lisyx"
 version = "0.1.0"
 
 kotlin {
+    // Consumers such as Lisyx TV build with Kotlin 2.3, and their annotation processors
+    // (Hilt) and D8 only read metadata up to 2.3: emit 2.3 metadata and require only
+    // the 2.3 standard library, so the core does not raise theirs.
+    coreLibrariesVersion = "2.3.0"
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_3)
+        apiVersion.set(KotlinVersion.KOTLIN_2_3)
+    }
     jvm {
         compilerOptions.jvmTarget.set(JvmTarget.JVM_11)
     }
