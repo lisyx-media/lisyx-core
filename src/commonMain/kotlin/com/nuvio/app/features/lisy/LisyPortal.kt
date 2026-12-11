@@ -153,7 +153,11 @@ class LisyPortal(private val server: LisyServer,
         return LisyPage(entries, rows.isNotEmpty() && total != null && page * pageSize < total)
     }
 
-    suspend fun liveChannels(): List<LiveTvChannel> = withContext(Dispatchers.Default) {
+    /**
+     * @param includeProtected also walks every parental-locked bouquet page by page. Apps that hide
+     * those channels anyway (Lisyx TV) skip it: on large portals it is hundreds of extra requests.
+     */
+    suspend fun liveChannels(includeProtected: Boolean = true): List<LiveTvChannel> = withContext(Dispatchers.Default) {
         connect()
         val genres = request("itv", "get_genres").catalogRows().mapNotNull { genre ->
             genre.text("id")?.let { it to genre }
@@ -205,7 +209,7 @@ class LisyPortal(private val server: LisyServer,
         val variants = decode(body, rows()).data.filterNotNull().associateByTo(linkedMapOf()) { it.entry.id }
         // Some portals omit protected bouquets entirely from get_all_channels.
         // Ask every explicitly protected bouquet for its complete paginated list.
-        val restrictedGenres = genres.filterValues { genre ->
+        val restrictedGenres = if (!includeProtected) emptyMap() else genres.filterValues { genre ->
             genre.isParentalLocked() || liveTvCategory(genre.text("title") ?: genre.text("name")) == "Adulte"
         }
         for ((genreId, genre) in restrictedGenres) {
