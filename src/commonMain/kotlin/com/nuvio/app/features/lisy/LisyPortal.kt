@@ -77,6 +77,17 @@ class LisyPortal(private val server: LisyServer,
 
     private suspend fun requestBody(type: String, action: String, parameters: Map<String, String> = emptyMap(),
         wholeLineup: Boolean = false): String {
+        val signedIn = token != null
+        val body = send(type, action, parameters, wholeLineup)
+        if (body.isNotBlank() || type == "stb" || !signedIn) return body
+        // Some portals keep one session per MAC: when another device signs in with it, ours gets
+        // empty answers. Sign in again once and repeat the request.
+        token = null
+        connect()
+        return send(type, action, parameters, wholeLineup)
+    }
+
+    private suspend fun send(type: String, action: String, parameters: Map<String, String>, wholeLineup: Boolean): String {
         val address = URLBuilder(server.url).apply {
             val path = encodedPath.trimEnd('/')
             encodedPath = when {
@@ -108,13 +119,27 @@ class LisyPortal(private val server: LisyServer,
 
     suspend fun connect(): Unit = connectionMutex.withLock {
         if (token != null) return@withLock
-        token = request("stb", "handshake").jsonObject.text("token")?.takeIf { it.isNotBlank() }
+        token = request("stb", "handshake", mapOf("token" to "")).jsonObject.text("token")?.takeIf { it.isNotBlank() }
             ?: error("Portal authentication failed")
         try {
-            request("stb", "get_profile", mapOf("hd" to "1", "stb_type" to "MAG250"))
+            // As a MAG box signs in (STBEmu capture): some portals only bind the session with the
+            // second authentication step and its metrics, and answer empty until then.
+            request("stb", "get_profile", mapOf(
+                // No stb_type: with it, some portals do not recognise the account.
+                "hd" to "1", "num_banks" to "2", "video_out" to "hdmi",
+                "not_valid_token" to "0", "auth_second_step" to "1",
+                "metrics" to "{\"mac\":\"${server.mac}\",\"model\":\"MAG250\",\"type\":\"STB\"}",
+            ))
         } catch (failure: Exception) {
             token = null
             throw failure
+        }
+        // Those portals also answer the TV section empty until the box has loaded its modules.
+        try {
+            requestBody("stb", "get_modules")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
         }
     }
 
@@ -579,7 +604,14 @@ class LisyPortal(private val server: LisyServer,
             mapOf("cmd" to command, "series" to (episode ?: 0).toString(),
                 "forced_storage" to "false", "disable_ad" to "false", "download" to "false"),
         ).jsonObject.text("cmd") ?: error("Missing stream URL")
-        val rawUrl = result.trim().replace(Regex("^(ffmpeg|ffrt)\\s+"), "").substringBefore(' ')
+        var rawUrl = result.trim().replace(Regex("^(ffmpeg|ffrt)\\s+"), "").substringBefore(' ')
+        // Some portals splice part of the address into the path ("…/example.com:80/…") and the server
+        // refuses that link (401). The channel's own address then plays, with the portal's play token.
+        val original = command.trim().split(Regex("\\s+")).lastOrNull { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        if (original != null && Url(rawUrl).encodedPath.contains(':') && Url(original).host !in setOf("localhost", "127.0.0.1")) {
+            val playToken = Url(rawUrl).parameters["play_token"]
+            rawUrl = URLBuilder(original).apply { playToken?.let { parameters.append("play_token", it) } }.buildString()
+        }
         val url = URLBuilder(rawUrl)
         check(rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true))
         check(url.host.isNotBlank())
