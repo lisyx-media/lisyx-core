@@ -263,4 +263,30 @@ class LiveTvClassificationTest {
             )).size, first)
         }
     }
+
+    @Test
+    fun anyPortalNotationGivesTheSameStationAndCountry() {
+        val channels = groupLiveTvChannels(listOf(
+            feed("1", "FR ▎TF1 HD", "FR ▎GENERAL"),
+            feed("2", "FR ▎TF1 HD 4ᴋ ◉ rec", "UHD CHANNELS"),
+            feed("3", "FR ▎TF1 UHD", "FR ▎GENERAL"),
+            feed("4", "FR - TF1 FHD ◉", "|EU| FRANCE GÉNÉRAL"),
+            feed("5", "BE ▎TF1 HD", "BE ▎GENERAL"),
+            feed("6", "FR ▎TF1 SERIES FHD", "FR ▎GENERAL"),
+            feed("7", "FR ▎TF1 FILMS SD", "FR ▎GENERAL"),
+            feed("8", "FR - TF1 FILMS & SÉRIES HEVC", "|EU| FRANCE HEVC"),
+            feed("9", "US (ESPN+ 001) | Match", "US EVENTS"),
+        ))
+        val tf1 = channels.filter { it.name == "TF1" }
+        assertEquals(listOf("France", "Belgique"), tf1.map { it.country })
+        assertEquals(setOf("1", "2", "3", "4"), tf1.first().variants.map { it.entry.id }.toSet())
+        assertEquals(setOf("6", "7", "8"), channels.single { it.name == "TF1 SÉRIES FILMS" }.variants.map { it.entry.id }.toSet())
+        assertTrue(channels.any { it.name.startsWith("US (ESPN+ 001)") })
+    }
+
+    @Test
+    fun vodTitlesLoseAnyMarketPrefix() {
+        val entry = LisyEntry("1", "FR ▎ Mascarade", null, emptyList(), year = "2026-11-20")
+        assertTrue(matchesLisyTitle(entry, "1", listOf("Mascarade"), "2026"))
+    }
 }

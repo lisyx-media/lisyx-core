@@ -8,7 +8,7 @@ fun matchesLisyTitle(entry: LisyEntry, id: String, titles: List<String>, year: S
     val entryYear = entry.year?.take(4) ?: yearInTitle.find(entry.title)?.value
     if (year == null || entryYear != year) return false
     fun normalized(title: String): String = title
-        .replace(Regex("^[A-Z]{2}\\s*[:|–-]\\s*"), "")
+        .replace(Regex("^[A-Z]{2}\\s*[^\\p{L}\\p{N}\\s]+\\s*"), "")
         .replace(Regex("\\[.*?]"), "")
         .replace(yearInTitle, "")
         .replace(decorations, "")

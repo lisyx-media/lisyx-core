@@ -32,13 +32,19 @@ val LiveTvChannel.requiresParentalPin: Boolean
     get() = "Adulte" in categories || variants.any { it.parentalLock }
 
 private val spaces = Regex("""\s+""")
-private val marketPrefix = Regex("""^\s*[|\[]?([A-Za-z]{2,6})\s*[\]:|_-]\s*[|:_-]*\s*""")
+// Any symbol separates a market code from the name, whatever the portal uses: "FR:", "|FR|", "FR - ", "FR ▎".
+private val marketPrefix = Regex("""^\s*[^\p{L}\p{N}\s]?\s*([A-Za-z]{2,6})\s*[^\p{L}\p{N}\s+&'(\[]+\s*""")
 private val qualityPrefix = Regex("""^\s*[|\[](4K|8K|UHD|FHD|HD|HEVC)[|\]]\s*""", RegexOption.IGNORE_CASE)
 private val qualitySuffix = Regex(
-    """[\s(/\[|_·-]+(8K|4K|UHD|HDR10\+?|HDR|FULL[ _-]?HD|FHD|HD|SD|3840P|2160P|1080[PI]|720P|HEVC?|H[ .]?26[45]|X26[45]|RAW|[256]0\s?FPS|LOW BW)[\s)\]|]*$""",
+    """[\s(/\[|_·-]+(8K|4K|UHD|HDR10\+?|HDR|FULL[ _-]?HD|FHD|HD|SD|3840P|2160P|1080[PI]|720P|HEVC?|H[ .]?26[45]|X26[45]|RAW|REC|[256]0\s?FPS|LOW BW)[\s)\]|]*$""",
     RegexOption.IGNORE_CASE,
 )
-private val marks = Regex("""[\s◉●○★☆✓✔•]+$""")
+private val marks = Regex("""[\s\p{So}•·]+$""")
+
+// Portals decorate names with small capitals and superscript letters ("4ᴋ", "ᴴᴰ", "ᴿᴬᵂ"): read them as letters.
+private val styledLetters = (("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ" zip "ABCDEFGHIJKLMNOPQRSTUVWYZ") +
+    ("ᴬᴮᴰᴱᶠᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂ" zip "ABDEFGHIJKLMNOPRTUVW")).toMap()
+private fun String.plainLetters(): String = map { styledLetters[it] ?: it }.joinToString("")
 private val heading = Regex("""^\s*#{3,}.*#{3,}\s*$""")
 private val markets = mapOf(
     "FR" to "France", "BE" to "Belgique", "CH" to "Suisse", "CA" to "Canada", "CAFR" to "Canada",
@@ -171,6 +177,7 @@ private val stationAliases = mapOf(
     "tf1" to "tf1",
     "tf1series" to "tf1 series films",
     "tf1seriesfilms" to "tf1 series films",
+    "tf1films" to "tf1 series films",
     "tf1films&series" to "tf1 series films",
     "6ter" to "6ter",
     "rtl9" to "rtl9",
@@ -194,7 +201,7 @@ private fun stationKey(name: String): String = editorialKey(name).replace(plusSp
 private data class NamedFeed(val variant: LiveTvVariant, val name: String, val qualityTag: Boolean, val rank: Int)
 
 private fun normalizeFeed(variant: LiveTvVariant): NamedFeed {
-    val original = variant.entry.title.trim()
+    val original = variant.entry.title.trim().plainLetters()
     val prefix = marketPrefix.find(original)?.groupValues?.get(1)?.uppercase()
     var name = if (original.prefixMarket() != null || prefix in setOf("EN", "ENG")) {
         original.replaceFirst(marketPrefix, "")
@@ -202,11 +209,12 @@ private fun normalizeFeed(variant: LiveTvVariant): NamedFeed {
         original
     }
     val quality = qualityPrefix.find(name)
-    name = name.replaceFirst(qualityPrefix, "").replace(marks, "")
-        .replace("ᵁᴴᴰ", "UHD").replace("ᶠᴴᴰ", "FHD").replace("ᴴᴰ", "HD").replace("ᴿᴬᵂ", "RAW")
+    name = name.replaceFirst(qualityPrefix, "")
     var rank = qualityRank(quality?.groupValues?.get(1).orEmpty())
     var qualityTag = quality != null
     while (true) {
+        // Tags and marks come in any order at the end: "TF1 HD 4K ◉ rec".
+        name = name.replace(marks, "")
         val suffix = qualitySuffix.find(name) ?: break
         rank = maxOf(rank, qualityRank(suffix.groupValues[1]))
         qualityTag = true
