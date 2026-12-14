@@ -52,6 +52,8 @@ private data class PortalRows<T>(
 
 private val lineupJson = Json { ignoreUnknownKeys = true }
 
+private val yearPattern = Regex("""\b(19|20)\d{2}\b""")
+
 class LisyPortal(private val server: LisyServer,
     private val http: HttpClient,
     private val readResponse: suspend (HttpResponse, Boolean) -> String,
@@ -141,6 +143,24 @@ class LisyPortal(private val server: LisyServer,
             throw cancelled
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * When the subscription ends, as the portal writes it ("January 5, 2027, 12:39 pm"), or null
+     * when it states none. Stalker portals put it in the account's "phone" field or an end date.
+     */
+    suspend fun accountExpiry(): String? {
+        connect()
+        val info = try {
+            request("account_info", "get_main_info") as? JsonObject
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return listOf("end_date", "expire_billing_date", "phone")
+            .mapNotNull { info.text(it)?.trim() }
+            .firstOrNull { it.contains(yearPattern) && !it.startsWith("0000") }
     }
 
     fun allowsPlayback(channel: LiveTvChannel): Boolean = canPlay(channel)
