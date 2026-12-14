@@ -39,7 +39,8 @@ private val qualitySuffix = Regex(
     """[\s(/\[|_·-]+(8K|4K|UHD|HDR10\+?|HDR|FULL[ _-]?HD|FHD|HD|SD|3840P|2160P|1080[PI]|720P|HEVC?|H[ .]?26[45]|X26[45]|RAW|REC|[256]0\s?FPS|LOW BW)[\s)\]|]*$""",
     RegexOption.IGNORE_CASE,
 )
-private val marks = Regex("""[\s\p{So}•·]+$""")
+// Marks, stray quotes and invisible characters that portals leave at the end of names ("M6 FHD\"", "TF1 ◉").
+private val marks = Regex("""[\s\p{So}\p{Cf}\p{Mn}•·"'`´“”‘’*|:-]+$""")
 
 // Portals decorate names with small capitals and superscript letters ("4ᴋ", "ᴴᴰ", "ᴿᴬᵂ"): read them as letters.
 private val styledLetters = (("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ" zip "ABCDEFGHIJKLMNOPQRSTUVWYZ") +

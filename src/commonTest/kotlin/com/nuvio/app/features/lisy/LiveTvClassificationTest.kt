@@ -276,12 +276,16 @@ class LiveTvClassificationTest {
             feed("7", "FR ▎TF1 FILMS SD", "FR ▎GENERAL"),
             feed("8", "FR - TF1 FILMS & SÉRIES HEVC", "|EU| FRANCE HEVC"),
             feed("9", "US (ESPN+ 001) | Match", "US EVENTS"),
+            feed("10", "FR ▎M6 HD", "FR ▎GÉNÉRAL"),
+            feed("11", "FR ▎M6 FHD\"", "FR ▎FRANCE FHD"),
+            feed("12", "FR - M6 FHD ◉", "|EU| FRANCE GÉNÉRAL"),
         ))
         val tf1 = channels.filter { it.name == "TF1" }
         assertEquals(listOf("France", "Belgique"), tf1.map { it.country })
         assertEquals(setOf("1", "2", "3", "4"), tf1.first().variants.map { it.entry.id }.toSet())
         assertEquals(setOf("6", "7", "8"), channels.single { it.name == "TF1 SÉRIES FILMS" }.variants.map { it.entry.id }.toSet())
         assertTrue(channels.any { it.name.startsWith("US (ESPN+ 001)") })
+        assertEquals(setOf("10", "11", "12"), channels.single { it.name == "M6" }.variants.map { it.entry.id }.toSet())
     }
 
     @Test
