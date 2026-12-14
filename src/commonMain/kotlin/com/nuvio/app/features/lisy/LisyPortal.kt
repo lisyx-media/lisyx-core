@@ -277,21 +277,48 @@ class LisyPortal(private val server: LisyServer,
             ?: error("Missing programme guide")
         val byChannel = response["data"] as? JsonObject ?: response
         byChannel.mapNotNull { (channelId, value) ->
-            val programmes = (value as? JsonArray)?.mapNotNull programme@{ item ->
-                val row = item as? JsonObject ?: return@programme null
-                val name = row.text("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return@programme null
-                val start = row.text("start_timestamp")?.toLongOrNull() ?: return@programme null
-                val end = row.text("stop_timestamp")?.toLongOrNull() ?: return@programme null
-                LiveTvProgram(
-                    name, start, end,
-                    description = row.text("descr").orEmpty(),
-                    category = row.text("category"),
-                    imageUrl = programImage(row),
-                    portalStartTime = row.text("time")?.takeIf { it.isNotBlank() },
-                ).takeIf { end > start }
-            }
+            val programmes = (value as? JsonArray)?.mapNotNull { it.toProgramme() }
             programmes?.takeIf { it.isNotEmpty() }?.let { channelId to it }
         }.toMap().also { guideChannelIds = it.keys }
+    }
+
+    /**
+     * What is on [channel] now and next, from the first quality whose short guide answers. Some portals
+     * leave the programme on now out of [liveGuide], or a whole channel, while its short guide has it.
+     */
+    suspend fun nowAndNext(channel: LiveTvChannel): List<LiveTvProgram> = withContext(Dispatchers.Default) {
+        if (!allowsPlayback(channel)) return@withContext emptyList()
+        connect()
+        var failure: Exception? = null
+        for (variant in channel.variants.sortedByDescending { it.guideStationId != null }) {
+            try {
+                val rows = request("itv", "get_short_epg", mapOf("ch_id" to variant.entry.id, "size" to "4")).let {
+                    it as? JsonArray ?: (it as? JsonObject)?.get("data") as? JsonArray
+                }
+                val programmes = rows?.mapNotNull { it.toProgramme() }.orEmpty()
+                if (programmes.isNotEmpty()) return@withContext programmes
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failure = error
+            }
+        }
+        failure?.let { throw it }
+        emptyList()
+    }
+
+    private fun JsonElement.toProgramme(): LiveTvProgram? {
+        val row = this as? JsonObject ?: return null
+        val name = row.text("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val start = row.text("start_timestamp")?.toLongOrNull() ?: return null
+        val end = row.text("stop_timestamp")?.toLongOrNull() ?: return null
+        return LiveTvProgram(
+            name, start, end,
+            description = row.text("descr").orEmpty(),
+            category = row.text("category"),
+            imageUrl = programImage(row),
+            portalStartTime = row.text("time")?.takeIf { it.isNotBlank() },
+        ).takeIf { end > start }
     }
 
     suspend fun guideDays(): List<String> {
