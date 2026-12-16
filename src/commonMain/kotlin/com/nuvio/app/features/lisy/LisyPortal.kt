@@ -240,6 +240,7 @@ class LisyPortal(private val server: LisyServer,
                     replayAvailable = listOf("enable_tv_archive", "has_archive", "tv_archive_duration", "tv_archive")
                         .any { row.positiveField(it) },
                     archiveHours = row.text("tv_archive_duration")?.toIntOrNull()?.takeIf { it > 0 },
+                    number = row.text("number")?.trim()?.toIntOrNull(),
                     country = liveTvCountry(row.text("country_code") ?: row.text("country"), title, category),
                 )
             }

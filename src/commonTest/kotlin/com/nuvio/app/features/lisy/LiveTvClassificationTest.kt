@@ -293,4 +293,24 @@ class LiveTvClassificationTest {
         val entry = LisyEntry("1", "FR ▎ Mascarade", null, emptyList(), year = "2026-11-20")
         assertTrue(matchesLisyTitle(entry, "1", listOf("Mascarade"), "2026"))
     }
+
+    @Test
+    fun namesakesMergeWhenAGuideIdNamesTheStationAndTheLineupFollowsPortalNumbers() {
+        val channels = groupLiveTvChannels(listOf(
+            feed("1", "FR ▎EQUIDIA HD 4ᴋ", "FR ▎SPORTS").copy(guideStationId = "equidialive.fr", number = 30),
+            feed("2", "FR ▎EQUIDIA FHD", "FR ▎FRANCE FHD").copy(guideStationId = "equidia.fr", number = 31),
+            feed("3", "FR ▎EQUIDIA HD", "HORSE RACING").copy(number = 32),
+            feed("4", "FR ▎RMC SPORT 1 HD", "FR ▎RMC SPORTS").copy(guideStationId = "rmcsport1.fr", number = 20),
+            feed("5", "FR ▎RMC SPORT 1 SD", "FR ▎RMC SPORTS").copy(guideStationId = "rmcsport2.fr", number = 21),
+            feed("6", "FR ▎DAZN 1 HD", "FR ▎DAZN").copy(number = 10),
+            feed("7", "FR ▎DAZN 1 FRANCE HD", "FR ▎SPORTS").copy(number = 11),
+        ))
+        assertEquals(listOf("DAZN 1", "RMC SPORT 1", "EQUIDIA"), channels.map { it.name })
+        assertEquals(listOf(2, 2, 3), channels.map { it.variants.size })
+        val guide = mapOf(
+            "4" to listOf(LiveTvProgram("Foot", 100, 200)),
+            "5" to listOf(LiveTvProgram("Basket", 100, 200)),
+        )
+        assertEquals(listOf("Foot"), channels[1].scheduleFrom(guide).map { it.name })
+    }
 }

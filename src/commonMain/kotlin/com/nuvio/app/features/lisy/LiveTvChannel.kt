@@ -14,6 +14,8 @@ data class LiveTvVariant(
     val rawCategory: String? = null,
     val parentalLock: Boolean = false,
     val archiveHours: Int? = null,
+    /** The channel's number on the portal, which orders the lineup. */
+    val number: Int? = null,
 )
 
 @Serializable
@@ -222,9 +224,16 @@ private fun normalizeFeed(variant: LiveTvVariant): NamedFeed {
         name = name.substring(0, suffix.range.first).trimEnd()
     }
     name = name.trim().replace(spaces, " ").ifBlank { original }
-    name = canonicalStationNames[stationKey(name)] ?: name
     val country = liveTvCountry(variant.country, original, variant.rawCategory)
         ?: variant.guideStationId?.substringAfterLast('.', "")?.uppercase()?.let(markets::get)
+    // "DAZN 1 FRANCE" in the France lineup is DAZN 1: the market is already the channel's country.
+    if (country != null) {
+        val words = name.split(' ')
+        if (words.size > 1 && (countryAliases[editorialKey(words.last())] ?: markets[words.last().uppercase()]) == country) {
+            name = words.dropLast(1).joinToString(" ")
+        }
+    }
+    name = canonicalStationNames[stationKey(name)] ?: name
     val language = liveTvLanguage(variant.language, original, variant.rawCategory)
     return NamedFeed(
         variant.copy(country = country, language = language, category = variant.category ?: liveTvCategory(variant.rawCategory)),
@@ -292,13 +301,27 @@ fun groupLiveTvChannels(variants: List<LiveTvVariant>): List<LiveTvChannel> {
                 )
             }
         }
-    }
+    }.sortedWith(compareBy(nullsLast()) { channel -> channel.variants.mapNotNull { it.number }.minOrNull() })
 }
 
-fun LiveTvChannel.scheduleFrom(guide: Map<String, List<LiveTvProgram>>): List<LiveTvProgram> =
-    variants.flatMap { guide[it.entry.id].orEmpty() }
+/** A guide id that names the station itself ("rmcsport1.fr" for RMC SPORT 1, "equidialive.fr" for EQUIDIA). */
+private fun guideNamesStation(guideId: String?, station: String): Boolean {
+    val guide = guideId?.substringBefore('.')?.lowercase()?.filter(Char::isLetterOrDigit).orEmpty()
+    val name = station.filter(Char::isLetterOrDigit)
+    return guide.length >= 3 && name.length >= 3 && (guide.startsWith(name) || name.startsWith(guide))
+}
+
+fun LiveTvChannel.scheduleFrom(guide: Map<String, List<LiveTvProgram>>): List<LiveTvProgram> {
+    // Feeds merged under one name may carry another station's guide id: the station's own guide wins.
+    val station = stationKey(name)
+    val ranked = variants.sortedByDescending { guideNamesStation(it.guideStationId, station) }
+    val first = ranked.firstOrNull { !guide[it.entry.id].isNullOrEmpty() } ?: return emptyList()
+    val id = first.guideStationId
+    return ranked.filter { it == first || id != null && it.guideStationId == id }
+        .flatMap { guide[it.entry.id].orEmpty() }
         .distinctBy { it.start }
         .sortedBy { it.start }
+}
 
 private fun stationEditions(
     group: List<NamedFeed>,
@@ -324,6 +347,10 @@ private fun stationEditions(
             liveTvLanguages(feed.variant.language).singleOrNull() ?: primaryLanguage
         }.values.flatMap { edition -> stationEditions(edition, knownStation, station, country) }
     }
+    // Providers file the same station under several guide ids ("equidia.fr", "equidialive.fr") or a
+    // wrong one ("rmcsport2.fr" on an RMC SPORT 1 feed). When one of them names the station, the
+    // namesakes are that station.
+    if (group.any { guideNamesStation(it.variant.guideStationId, station) }) return listOf(group)
     val byGuideId = group.groupBy {
         val guide = it.variant.guideStationId?.lowercase()
         // The broadcaster renamed Décalé and Sport 360 to Canal+ 360; providers still use either old guide ID.
